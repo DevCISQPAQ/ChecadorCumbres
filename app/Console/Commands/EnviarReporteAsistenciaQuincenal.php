@@ -38,7 +38,7 @@ class EnviarReporteAsistenciaQuincenal extends Command
                 ->subMonthNoOverflow()
                 ->endOfMonth()
                 ->endOfDay();
-        } elseif ($hoy->day == 15) {
+        } elseif ($hoy->day == 16) {
 
             // Segunda quincena de envío:
             // Del día 1 al día 15 del mes actual.
