@@ -18,8 +18,8 @@ class EnviarReporteAsistenciaQuincenal extends Command
 
     public function handle()
     {
-        $fechaInicio = now()->subDays(14)->startOfDay();
-        $fechaFin = now()->endOfDay();
+        // $fechaInicio = now()->subDays(14)->startOfDay();
+        // $fechaFin = now()->endOfDay();
 
         $hoy = now();
 
