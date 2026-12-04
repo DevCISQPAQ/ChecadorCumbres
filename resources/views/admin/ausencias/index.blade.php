@@ -1,5 +1,8 @@
 @extends('layouts.admin')
 
+@section('title', 'Administración de ausencias')
+@section('page-title', 'Administracion de ausencias')
+
 @section('content')
 
 {{-- ALERTAS DE VALIDACIÓN --}}
@@ -183,7 +186,7 @@
             </div>
 
             {{-- MOTIVO --}}
-            <div>
+            <div x-data="{ motivo: '{{ old('motivo') }}' }">
                 <label class="mb-1.5 block text-xs font-semibold text-[#0A1033]">
                     Observaciones / Motivo
                     <span class="font-normal text-slate-400">(Opcional)</span>
@@ -192,8 +195,18 @@
                 <textarea
                     name="motivo"
                     rows="3"
+                    maxlength="200"
+                    x-model="motivo"
                     placeholder="Escribe alguna observación..."
                     class="w-full resize-y rounded-lg border border-slate-200 px-3 py-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-[#2447FF] focus:ring-2 focus:ring-[#2447FF]/15">{{ old('motivo') }}</textarea>
+
+                <div class="mt-1 flex justify-end">
+                    <span
+                        class="text-xs"
+                        :class="motivo.length >= 200 ? 'text-red-500' : 'text-slate-400'"
+                        x-text="`${motivo.length} / 200 caracteres`">
+                    </span>
+                </div>
             </div>
 
             {{-- BOTÓN --}}

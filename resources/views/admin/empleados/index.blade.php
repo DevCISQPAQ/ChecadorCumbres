@@ -17,11 +17,11 @@
 
         <div>
             <h2 class="text-xl font-bold tracking-tight text-[#0A1033]">
-                Directorio de empleados
+                Empleados
             </h2>
 
             <p class="mt-1 text-sm text-slate-500">
-                Administración y consulta del personal de Cumbres
+                Administración y consulta del personal
             </p>
         </div>
 
@@ -249,7 +249,7 @@
                 </h3>
 
                 <p class="mt-0.5 text-xs text-slate-400">
-                    Listado general de empleados de Cumbres
+                    Listado general de empleados
                 </p>
 
             </div>

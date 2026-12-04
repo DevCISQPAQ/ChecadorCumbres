@@ -1,5 +1,6 @@
 @extends('layouts.admin')
-
+@section('title', 'Administración de preferencias')
+@section('page-title', 'Administracion de preferencias')
 @section('content')
 
 @php

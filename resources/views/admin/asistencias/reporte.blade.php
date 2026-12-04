@@ -1,29 +1,80 @@
 
 @php
-    $empleadoUnico = null;
-    $todosMismoEmpleado = true;
+    use Carbon\Carbon;
 
-    if (isset($asistencias[0]) && $asistencias[0] instanceof \App\Models\Empleado) {
-        foreach ($asistencias as $empleado) {
-            if (is_null($empleadoUnico)) {
-                $empleadoUnico = $empleado;
-            } elseif ($empleadoUnico->id !== $empleado->id) {
-                $todosMismoEmpleado = false;
-                break;
-            }
-        }
-    } elseif (isset($asistencias[0]) && $asistencias[0] instanceof \App\Models\Asistencia) {
-        foreach ($asistencias as $asistencia) {
-            if (is_null($empleadoUnico)) {
-                $empleadoUnico = $asistencia->empleado;
-            } elseif ($empleadoUnico->id !== $asistencia->empleado->id) {
-                $todosMismoEmpleado = false;
-                break;
-            }
-        }
+    $registros = collect($asistencias ?? []);
+
+    // Empleados únicos
+    $empleadosUnicos = $registros
+        ->map(fn($registro) => $registro->empleado)
+        ->filter()
+        ->unique('id')
+        ->values();
+
+    // Tipo de reporte
+    $esReporteDepartamento = $esReporteDepartamento ?? false;
+
+    $esIndividual = $empleadosUnicos->count() === 1
+        && !$esReporteDepartamento;
+
+    $empleadoUnico = $esIndividual
+        ? $empleadosUnicos->first()
+        : null;
+
+    // Departamentos
+    $departamentos = $empleadosUnicos
+        ->map(fn($empleado) => $empleado->departamento->nombre ?? null)
+        ->filter()
+        ->unique()
+        ->values();
+
+    $nombreDepartamento = null;
+
+    if (isset($departamento)) {
+        $nombreDepartamento = is_object($departamento)
+            ? ($departamento->nombre ?? null)
+            : $departamento;
+    } elseif ($departamentos->count() === 1) {
+        $nombreDepartamento = $departamentos->first();
     }
 
-    $totalRetardos = 0;
+    // Título
+    $tituloReporte = $esIndividual
+        ? 'Reporte Individual de Asistencias'
+        : ($esReporteDepartamento
+            ? 'Reporte de Asistencias por Departamento'
+            : 'Reporte General de Asistencias');
+
+    // Fechas
+    $fechas = $registros->map(function ($registro) {
+        $fecha = $registro->fecha ?? $registro->created_at;
+        return $fecha ? Carbon::parse($fecha) : null;
+    })->filter();
+
+    $fechaInicioReporte = isset($fechaInicio)
+        ? Carbon::parse($fechaInicio)
+        : $fechas->min();
+
+    $fechaFinReporte = isset($fechaFin)
+        ? Carbon::parse($fechaFin)
+        : $fechas->max();
+
+    // Resumen
+    $totalPresentes = $registros->where('estado', 'presente')->count();
+    $totalRetardos = $registros->where('estado', 'retardo')->count();
+    $totalFaltas = $registros->where('estado', 'falta')->count();
+    $totalPermisos = $registros->where('estado', 'permiso')->count();
+    $totalVacaciones = $registros->where('estado', 'vacaciones')->count();
+    $totalIncapacidades = $registros->where('estado', 'incapacidad')->count();
+    $totalLibres = $registros->where('estado', 'libre')->count();
+    $totalFestivos = $registros->where('estado', 'festivo')->count();
+    $totalSinRegistro = $registros->where('estado', 'sin registro')->count();
+
+    $totalMinutosRetardo = $registros
+        ->where('estado', 'retardo')
+        ->sum('minutos_retardo');
+
+    $totalHorasTrabajadas = $registros->sum('horas_trabajadas');
 @endphp
 
 <!DOCTYPE html>
@@ -31,68 +82,143 @@
 
 <head>
     <meta charset="UTF-8">
-    <link rel="stylesheet" href="{{ public_path('css/pdf.css') }}" type="text/css">
-    <title>Reporte de Asistencias</title>
+
+    <title>{{ $tituloReporte }}</title>
 
     <style>
-        body {
-            color: #374151;
-            font-family: sans-serif;
-            font-size: 11px;
+        @page {
+            size: A4 portrait;
+            margin: 25px 28px;
         }
 
-        .products {
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: Arial, sans-serif;
+            font-size: 10px;
+            color: #000;
+            margin: 0;
+            padding: 0;
+            line-height: 1.3;
+        }
+
+        h2 {
+            text-align: center;
+            color: #2c3e50;
+            font-size: 19px;
+            margin: 0 0 4px 0;
+        }
+
+        h3 {
+            color: #2c3e50;
+            font-size: 11px;
+            margin: 12px 0 7px 0;
+        }
+
+        p {
+            margin: 5px 0;
+            line-height: 1.3;
+        }
+
+        table {
             width: 100%;
             border-collapse: collapse;
-            margin-top: 15px;
+            margin-bottom: 9px;
         }
 
-        .products thead {
-            background-color: #f3f4f6;
+        th, td {
+            border: 1px solid #ddd;
+            padding: 6px 5px;
+            color: #000;
         }
 
-        .products th {
-            color: #374151;
-            font-weight: bold;
-            padding: 10px 6px;
-            border: 1px solid #e5e7eb;
+        th {
+            background-color: #ecf0f1;
+            color: #2c3e50;
             text-align: center;
+            font-size: 9px;
         }
 
-        .products td {
-            padding: 9px 6px;
-            border: 1px solid #e5e7eb;
+        td {
             text-align: center;
-            color: #4b5563;
+            font-size: 9px;
         }
 
-        .products tbody tr:nth-child(even) {
-            background-color: #f9fafb;
+        .encabezado,
+        .encabezado td {
+            border: none;
+            padding: 0;
         }
 
-        .products tbody tr:nth-child(odd) {
-            background-color: #ffffff;
+        .encabezado {
+            margin-bottom: 15px;
         }
 
-        .products tfoot td {
-            background-color: #f9fafb;
-            font-weight: bold;
-            color: #374151;
+        .detalle {
+            table-layout: fixed;
         }
 
-        .header-info {
-            margin-top: 20px;
+        .detalle th,
+        .detalle td {
+            padding: 7px 3px;
+            font-size: 8px;
+            vertical-align: middle;
+        }
+
+        .detalle-general th,
+        .detalle-general td {
+            font-size: 7px;
+            padding: 6px 2px;
+        }
+
+        .resumen {
+            margin-top: 4px;
+        }
+
+        .resumen th,
+        .resumen td {
+            padding: 6px;
+            font-size: 9px;
+        }
+
+        .resumen th {
+            text-align: left;
+        }
+
+        .observaciones {
+            text-align: left;
+            padding: 8px;
+            line-height: 1.4;
+        }
+
+        .firma-container {
+            margin-top: 25px;
+            margin-bottom: 5px;
+            page-break-inside: avoid;
+        }
+
+        .firma {
+            width: 45%;
+            border: none;
+            text-align: center;
+            padding: 0 15px;
+        }
+
+        .linea-firma {
+            border-top: 1px solid #000;
+            padding-top: 8px;
         }
 
         .footer {
-            position: fixed;
-            bottom: 0;
-            width: 100%;
+            font-size: 8px;
+            color: #7f8c8d;
             text-align: center;
-            font-size: 9px;
-            color: #9ca3af;
-            border-top: 1px solid #e5e7eb;
-            padding-top: 8px;
+            margin-top: 12px;
+            padding: 0;
+            line-height: 1.5;
+            page-break-inside: avoid;
         }
     </style>
 </head>
@@ -100,116 +226,218 @@
 <body>
 
     {{-- ENCABEZADO --}}
-    <table class="w-full">
+
+    <table class="encabezado">
         <tr>
-            <td class="w-half">
-                 <img src="{{ public_path('img/logos/svg/logo-recuadro.svg') }}"
+            <td style="width: 50%; text-align: left;">
+                <img
+                    src="{{ public_path('img/logos/svg/logo-recuadro.svg') }}"
                     style="width: 10rem;">
             </td>
 
-            <td class="w-half" style="text-align: right;">
-                <h2 style="color: #374151; margin: 0;">
-                    cheko
+            <td style="width: 50%; text-align: right;">
+                <h2 style="font-size: 18px; text-align: right;">
+                    Cheko
                 </h2>
+            </td>
+        </tr>
+
+        <tr>
+            <td colspan="2" style="text-align: center; padding-top: 10px;">
+                <p style="font-size: 13px;">
+                    {{ $tituloReporte }}
+                </p>
             </td>
         </tr>
     </table>
 
-    {{-- INFORMACIÓN DEL REPORTE --}}
-    <div class="header-info">
-        <table class="w-full">
-            <tr>
-                <td class="w-half">
-                    <h3 style="font-size: 16px; color: #1f2937; margin-bottom: 5px;">
-                        Reporte de Asistencias
-                    </h3>
 
-                    @if($todosMismoEmpleado && $empleadoUnico)
-                        <p>
-                            <strong>Empleado:</strong>
-                            {{ $empleadoUnico->nombres }}
-                            {{ $empleadoUnico->apellido_paterno }}
-                            {{ $empleadoUnico->apellido_materno }}
-                        </p>
+    {{-- INFORMACIÓN DEL REPORTE --}}
+
+    <h3>
+        {{ $esIndividual ? 'Datos del empleado' : 'Información del reporte' }}
+    </h3>
+
+    <table>
+        <tbody>
+
+            @if($esIndividual && $empleadoUnico)
+
+                <tr>
+                    <th>N. Empleado</th>
+                    <td>{{ $empleadoUnico->n_empleado }}</td>
+
+                    <th>Departamento</th>
+                    <td>
+                        {{ $empleadoUnico->departamento->nombre ?? 'N/A' }}
+                    </td>
+                </tr>
+
+                <tr>
+                    <th>Nombre</th>
+                    <td colspan="3">
+                        {{ $empleadoUnico->nombres }}
+                        {{ $empleadoUnico->apellido_paterno }}
+                        {{ $empleadoUnico->apellido_materno }}
+                    </td>
+                </tr>
+
+            @else
+
+                <tr>
+                    <th>Tipo de reporte</th>
+                    <td>
+                        {{ $esReporteDepartamento ? 'Por departamento' : 'General' }}
+                    </td>
+
+                    <th>
+                        {{ $esReporteDepartamento ? 'Departamento' : 'Empleados' }}
+                    </th>
+
+                    <td>
+                        {{ $esReporteDepartamento
+                            ? ($nombreDepartamento ?? 'Departamento')
+                            : $empleadosUnicos->count() . ' empleados' }}
+                    </td>
+                </tr>
+
+            @endif
+
+            <tr>
+                <th>Periodo</th>
+                <td>
+                    @if($fechaInicioReporte && $fechaFinReporte)
+                        {{ $fechaInicioReporte->format('d/m/Y') }}
+                        al
+                        {{ $fechaFinReporte->format('d/m/Y') }}
+                    @else
+                        No especificado
                     @endif
                 </td>
 
-                <td class="w-half" style="text-align: right;">
-                    <p>
-                        <strong>Fecha de generación:</strong>
-                        {{ now()->format('d/m/Y') }}
-                    </p>
-                </td>
+                <th>Generado</th>
+                <td>{{ now()->format('d/m/Y H:i') }}</td>
             </tr>
-        </table>
-    </div>
 
-    {{-- TABLA --}}
-    <div class="margin-top">
+        </tbody>
+    </table>
 
-        <table class="products">
 
-            <thead>
-                <tr>
+    {{-- DESCRIPCIÓN --}}
+
+    @if($esIndividual && $empleadoUnico)
+
+        <p>
+            Hola, {{ $empleadoUnico->nombres }}.
+        </p>
+
+        <p>
+            Este documento contiene el registro de tus asistencias,
+            entradas, salidas, retardos, faltas, permisos, vacaciones
+            e incapacidades correspondientes al periodo indicado.
+        </p>
+
+    @else
+
+        <p>
+            Este documento contiene el concentrado de registros de
+            asistencia correspondientes al periodo indicado.
+
+            @if($esReporteDepartamento)
+                Los registros corresponden al departamento de
+                {{ $nombreDepartamento ?? 'seleccionado' }}.
+            @else
+                Se incluyen los empleados contemplados en los filtros
+                seleccionados para generar este reporte.
+            @endif
+        </p>
+
+    @endif
+
+    {{-- DETALLE DE ASISTENCIAS --}}
+
+    <h3>Detalle de asistencias</h3>
+
+    <table class="detalle {{ !$esIndividual ? 'detalle-general' : '' }}">
+
+        <thead>
+            <tr>
+
+                @if(!$esIndividual)
                     <th>N. Empleado</th>
                     <th>Nombre</th>
                     <th>Departamento</th>
-                    <th>Fecha</th>
-                    <th>Hora de entrada</th>
-                    <th>Hora de salida</th>
-                    <th>Estado</th>
-                </tr>
-            </thead>
+                @endif
 
-            <tbody>
+                <th>Fecha</th>
+                <th>Día</th>
+                <th>Hora de entrada</th>
+                <th>Hora de salida</th>
+                <th>Estado</th>
+                <th>Minutos de retardo</th>
 
-                @forelse($asistencias as $asistencia)
+            </tr>
+        </thead>
 
-                    @php
-                        $empleado = $asistencia->empleado;
+        <tbody>
 
-                        $finDeSemana = $asistencia->estado === 'libre'
-                            && !$asistencia->hora_entrada
-                            && !$asistencia->hora_salida
-                            && in_array(date('N', strtotime($asistencia->fecha)), [6, 7]);
+            @forelse($registros as $asistencia)
 
-                        if ($asistencia->estado === 'retardo') {
-                            $totalRetardos++;
-                        }
+                @php
+                    $empleado = $asistencia->empleado;
 
-                        $colorEstado = match($asistencia->estado) {
-                            'presente' => '#15803d',
-                            'retardo' => '#ca8a04',
-                            'falta' => '#dc2626',
-                            'vacaciones' => '#2563eb',
-                            'permiso' => '#9333ea',
-                            'libre' => '#0891b2',
-                            'incapacidad' => '#0891b2',
-                            'festivo' => '#6b7280',
-                            default => '#6b7280',
-                        };
+                    $fechaRegistro = $asistencia->fecha
+                        ?? $asistencia->created_at;
 
-                        $textoEstado = match($asistencia->estado) {
-                            'presente' => 'Presente',
-                            'retardo' => 'Retardo',
-                            'falta' => 'Falta',
-                            'vacaciones' => 'Vacaciones',
-                            'permiso' => 'Permiso',
-                            'incapacidad' => 'Incapacidad',
-                            'libre' => 'Libre',
-                            'festivo' => 'Festivo',
-                            default => 'Sin registro',
-                        };
-                    @endphp
+                    $fecha = $fechaRegistro
+                        ? Carbon::parse($fechaRegistro)
+                        : null;
 
-                    <tr>
-                        <td>
-                            {{ $asistencia->n_empleado ?? ($empleado->n_empleado ?? '-') }}
-                        </td>
+                    $estado = strtolower(trim($asistencia->estado ?? ''));
+
+                    $finDeSemana = $estado === 'libre'
+                        && !$asistencia->hora_entrada
+                        && !$asistencia->hora_salida
+                        && $fecha
+                        && in_array($fecha->dayOfWeekIso, [6, 7]);
+
+                    $colorEstado = match($estado) {
+                        'presente' => 'green',
+                        'retardo' => '#ca8a04',
+                        'falta', 'sin registro' => 'red',
+                        'vacaciones' => 'blue',
+                        'permiso' => 'purple',
+                        'incapacidad' => '#0891b2',
+                        'libre' => '#0891b2',
+                        'festivo' => 'gray',
+                        default => '#6b7280',
+                    };
+
+                    $textoEstado = match($estado) {
+                        'presente' => 'Presente',
+                        'retardo' => 'Retardo',
+                        'falta' => 'Falta',
+                        'vacaciones' => 'Vacaciones',
+                        'permiso' => 'Permiso',
+                        'incapacidad' => 'Incapacidad',
+                        'libre' => 'Libre',
+                        'festivo' => 'Festivo',
+                        'sin registro' => 'Sin registro',
+                        default => ucfirst($estado),
+                    };
+                @endphp
+
+                <tr>
+
+                    @if(!$esIndividual)
+
+                        <td>{{ $empleado->n_empleado ?? '-' }}</td>
 
                         <td>
                             {{ $empleado
-                                ? $empleado->nombres . ' ' . $empleado->apellido_paterno . ' ' . $empleado->apellido_materno
+                                ? $empleado->nombres . ' ' .
+                                  $empleado->apellido_paterno . ' ' .
+                                  $empleado->apellido_materno
                                 : 'N/A' }}
                         </td>
 
@@ -217,70 +445,166 @@
                             {{ $empleado->departamento->nombre ?? 'N/A' }}
                         </td>
 
-                        <td>
-                            {{ $asistencia->created_at
-                                ? $asistencia->created_at->format('d/m/Y')
-                                : '-' }}
-                        </td>
+                    @endif
 
-                        <td @if(!$asistencia->hora_entrada && $asistencia->estado !== 'libre') style="color: #dc2626;" @endif>
-                            {{ $asistencia->estado === 'libre'
-                                ? ($finDeSemana ? 'Fin de semana' : 'Libre')
-                                : ($asistencia->hora_entrada
-                                    ? \Carbon\Carbon::parse($asistencia->hora_entrada)->format('H:i')
-                                    : 'Sin registro') }}
-                        </td>
+                    <td>
+                        {{ $fecha ? $fecha->format('d/m/Y') : '-' }}
+                    </td>
 
-                        <td @if(!$asistencia->hora_salida && $asistencia->estado !== 'libre') style="color: #dc2626;" @endif>
-                            {{ $asistencia->estado === 'libre'
-                                ? ($finDeSemana ? 'Fin de semana' : 'Libre')
-                                : ($asistencia->hora_salida
-                                    ? \Carbon\Carbon::parse($asistencia->hora_salida)->format('H:i')
-                                    : 'Sin registro') }}
-                        </td>
+                    <td>
+                        {{ $fecha
+                            ? $fecha->locale('es')->translatedFormat('l')
+                            : '-' }}
+                    </td>
 
-                        <td style="color: {{ $colorEstado }}; font-weight: bold;">
-                            {{ $textoEstado }}
-                        </td>
-                    </tr>
+                    <td>
+                        @if($estado === 'libre')
+                            {{ $finDeSemana ? 'Fin de semana' : 'Libre' }}
+                        @elseif($asistencia->hora_entrada)
+                            {{ Carbon::parse($asistencia->hora_entrada)->format('H:i') }}
+                        @else
+                            <span style="color: red;">Sin registro</span>
+                        @endif
+                    </td>
 
-                @empty
+                    <td>
+                        @if($estado === 'libre')
+                            {{ $finDeSemana ? 'Fin de semana' : 'Libre' }}
+                        @elseif($asistencia->hora_salida)
+                            {{ Carbon::parse($asistencia->hora_salida)->format('H:i') }}
+                        @else
+                            <span style="color: red;">Sin registro</span>
+                        @endif
+                    </td>
 
-                    <tr>
-                        <td colspan="7">
-                            No se encontraron registros.
-                        </td>
-                    </tr>
+                    <td style="color: {{ $colorEstado }}; font-weight: bold;">
+                        {{ $textoEstado }}
+                    </td>
 
-                @endforelse
+                    <td>
+                        @if($estado === 'retardo')
+                            {{ $asistencia->minutos_retardo ?? 0 }} min
+                        @else
+                            -
+                        @endif
+                    </td>
 
-            </tbody>
+                </tr>
 
-            <tfoot>
+            @empty
+
                 <tr>
-                    <td colspan="7" style="text-align: right; padding-right: 12px;">
-                        Total de retardos: {{ $totalRetardos }}
+                    <td colspan="{{ $esIndividual ? 6 : 9 }}">
+                        No se encontraron registros de asistencia.
                     </td>
                 </tr>
 
-                @if(isset($horasFormateadas))
-                    <tr>
-                        <td colspan="7" style="text-align: right; padding-right: 12px;">
-                            Total de horas trabajadas: {{ $horasFormateadas }} horas
-                        </td>
-                    </tr>
-                @endif
-            </tfoot>
+            @endforelse
 
+        </tbody>
+
+    </table>
+
+
+    {{-- RESUMEN INDIVIDUAL --}}
+
+    @if($esIndividual)
+
+        <h3>Resumen de asistencia</h3>
+
+        <table class="resumen">
+            <tbody>
+
+                <tr>
+                    <th>Asistencias normales</th>
+                    <td>{{ $totalPresentes }}</td>
+                    <th>Retardos</th>
+                    <td>{{ $totalRetardos }}</td>
+                </tr>
+
+                <tr>
+                    <th>Faltas registradas</th>
+                    <td>{{ $totalFaltas }}</td>
+                    <th>Días sin registro</th>
+                    <td>{{ $totalSinRegistro }}</td>
+                </tr>
+
+                <tr>
+                    <th>Permisos</th>
+                    <td>{{ $totalPermisos }}</td>
+                    <th>Vacaciones</th>
+                    <td>{{ $totalVacaciones }}</td>
+                </tr>
+
+                <tr>
+                    <th>Incapacidades</th>
+                    <td>{{ $totalIncapacidades }}</td>
+                    <th>Días libres</th>
+                    <td>{{ $totalLibres }}</td>
+                </tr>
+
+                <tr>
+                    <th>Días festivos</th>
+                    <td>{{ $totalFestivos }}</td>
+                    <th>Minutos de retardo</th>
+                    <td>{{ $totalMinutosRetardo }} min</td>
+                </tr>
+
+            </tbody>
         </table>
 
-    </div>
+    @else
 
-    {{-- PIE DE PÁGINA --}}
-    <footer class="footer">
-        <div>&copy; cheko</div>
-        <div>Documento generado automáticamente por el sistema.</div>
-    </footer>
+        {{-- RESUMEN GENERAL --}}
 
-</body>
-</html>
+        <h3>Resumen general de asistencia</h3>
+
+        <table class="resumen">
+            <tbody>
+
+                <tr>
+                    <th>Total de registros</th>
+                    <td>{{ $registros->count() }}</td>
+                    <th>Empleados incluidos</th>
+                    <td>{{ $empleadosUnicos->count() }}</td>
+                </tr>
+
+                <tr>
+                    <th>Asistencias normales</th>
+                    <td>{{ $totalPresentes }}</td>
+                    <th>Retardos</th>
+                    <td>{{ $totalRetardos }}</td>
+                </tr>
+
+                <tr>
+                    <th>Faltas registradas</th>
+                    <td>{{ $totalFaltas }}</td>
+                    <th>Días sin registro</th>
+                    <td>{{ $totalSinRegistro }}</td>
+                </tr>
+
+                <tr>
+                    <th>Permisos</th>
+                    <td>{{ $totalPermisos }}</td>
+                    <th>Vacaciones</th>
+                    <td>{{ $totalVacaciones }}</td>
+                </tr>
+
+                <tr>
+                    <th>Incapacidades</th>
+                    <td>{{ $totalIncapacidades }}</td>
+                    <th>Días libres</th>
+                    <td>{{ $totalLibres }}</td>
+                </tr>
+
+                <tr>
+                    <th>Días festivos</th>
+                    <td>{{ $totalFestivos }}</td>
+                    <th>Minutos de retardo</th>
+                    <td>{{ $totalMinutosRetardo }} min</td>
+                </tr>
+
+            </tbody>
+        </table>
+
+    @endif

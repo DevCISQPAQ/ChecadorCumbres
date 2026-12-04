@@ -172,7 +172,7 @@ class UsuarioController extends Controller
             'tipo' => 'required|in:vacaciones,permiso,incapacidad',
             'fecha_inicio' => 'required|date',
             'fecha_fin' => 'required|date|after_or_equal:fecha_inicio',
-            'motivo' => 'nullable|string|max:1000',
+            'motivo' => 'nullable|string|max:200',
         ]);
 
         // Validar traslape de ausencias
