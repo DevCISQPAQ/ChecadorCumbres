@@ -17,7 +17,7 @@ export function actualizarEmpleadoConSaludo(empleado, nombreElement, fotoElement
             'text-blue-600';
 
     nombreElement.innerHTML = `<span class="${saludoColor} font-bold">${saludo}</span><br>${empleado.nombres} ${empleado.apellido_paterno} ${empleado.apellido_materno}`;
-    fotoElement.src = empleado.foto ? `/img/empleados/${empleado.foto}` : `/img/escudo-gris.png`;
+    fotoElement.src = empleado.foto ? `/img/empleados/${empleado.foto}` : `/img/iconos/icono-512.png`;
 }
 
 //

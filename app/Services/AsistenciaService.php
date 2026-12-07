@@ -102,7 +102,7 @@ class AsistenciaService
             $estado = 'presente';
             $minutosRetardo = 0;
 
-            if ($entrada && $horario && $horario->activo) {
+            if ($entrada && $horario) {
 
                 $horaEntradaEfectiva = $this->obtenerHoraEntradaEfectiva(
                     $horario
@@ -145,7 +145,7 @@ class AsistenciaService
         // LIBRE
         // =====================================================
 
-        if (!$horario || !$horario->activo) {
+        if (!$horario) {
 
             return $this->guardarAsistencia(
                 $empleado,
